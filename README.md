@@ -489,6 +489,76 @@ At minimum, verify:
 - `DECISIONS.md`: important technical decisions and the reasons behind them
 - `TRENDSENSE_PROJECT_EXPLANATION.md`: detailed explanation, experiment results, viva questions, and interview scripts
 - `docs/implementation_v4.md`: implementation mapping for the professor's requested changes
+- `docs/web_app_plan.md`: web integration plan, discovered pipeline flow, and web application limitations
+
+## Full-stack web application (Windows PowerShell)
+
+The repository now includes a React + Vite frontend and a FastAPI backend. MySQL 8 is the only supported database. The backend calls the existing `cli_v4.run()` pipeline through a per-run isolated configuration and persists its actual JSON results; it does not create forecast fixtures.
+
+### 1. Create the MySQL database
+
+In MySQL Workbench or the MySQL shell, create a local database and a least-privilege application account. For example, adapt the password to a secure local value:
+
+```sql
+CREATE DATABASE trendsense CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+CREATE USER 'trendsense'@'localhost' IDENTIFIED BY 'replace_with_a_local_password';
+GRANT ALL PRIVILEGES ON trendsense.* TO 'trendsense'@'localhost';
+```
+
+Copy `.env.example` to `.env`, set `DATABASE_URL` to the MySQL account, and set `JWT_SECRET` to a long random value. Keep `.env` private. Configure optional `YOUTUBE_API_KEY`, `NEWS_API_KEY`, and `HF_TOKEN` in the same file when available.
+
+### 2. Install backend dependencies and migrate
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+python -m pip install -r backend/requirements.txt
+$env:PYTHONPATH = (Get-Location).Path + ';' + ((Get-Location).Path + '\backend')
+python -m alembic -c backend/alembic.ini upgrade head
+```
+
+If PowerShell blocks environment activation, run `Set-ExecutionPolicy -Scope Process Bypass` in that terminal and activate again. The `PYTHONPATH` setting is needed by Alembic and Uvicorn for this repository layout.
+
+### 3. Start the API
+
+```powershell
+$env:PYTHONPATH = (Get-Location).Path + ';' + ((Get-Location).Path + '\backend')
+python -m uvicorn app.main:app --app-dir backend --reload --host 127.0.0.1 --port 8000
+```
+
+Open [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs) for the versioned OpenAPI reference. FastAPI routes are under `/api/v1`.
+
+### 4. Start the React frontend
+
+In another PowerShell terminal:
+
+```powershell
+Set-Location frontend
+Copy-Item .env.example .env.local
+npm install
+npm run dev
+```
+
+Open [http://localhost:5173](http://localhost:5173). Set `VITE_API_URL` in `frontend/.env.local` only if the API is hosted at a different URL; do not put secrets there.
+
+### 5. Tests
+
+```powershell
+python -m pip install -r backend/requirements.txt
+python -m pytest -q backend/tests tests
+```
+
+Backend integration tests require a separate MySQL test database configured as `TEST_DATABASE_URL` (the name must contain `test`). The suite never uses SQLite. Existing pipeline tests continue to run from the repository root.
+
+### Backend behavior and current limits
+
+- Registration supports Fashion and Beauty profiles; all public accounts receive the `user` role. Passwords use Argon2id and API routes enforce user ownership.
+- Deleted keywords are soft-deleted and historical forecast snapshots remain tied to their run. Adding a previously deleted spelling is rejected so history is not ambiguously restored.
+- Runs use a single-process local thread worker (`queued`, `running`, `completed`, `partially_completed`, `failed`). This is for local development; multi-process deployment needs a shared queue and worker service.
+- The API persists forecast direction, predictions, model identifiers, authentic historical points, raw returned evidence, configuration, and the pipeline's full result payload. Confidence intervals are left empty because the current pipeline does not produce valid intervals.
+- Missing Google Trends history/model preparation failures terminate the run honestly. YouTube, NewsAPI and Hugging Face are optional and their source limitations are represented by the existing pipeline output.
+- The UI provides login/registration, plain-language dashboards and trend checks, keyword management, forecast configuration, run history, profile/password settings, and authorized PDF/CSV downloads. JSON report downloads are not provided. Forecast charts distinguish observed history from the forecast outlook. PDF summaries are generated from persisted results on request.
+- Authenticity is reported only when supported by the saved pipeline output. When the pipeline cannot independently verify a trend, the UI says so and does not present an invented authenticity percentage.
 
 ## Responsible claims
 

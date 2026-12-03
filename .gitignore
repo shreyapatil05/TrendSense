@@ -108,6 +108,11 @@ live_evaluation.json
 
 plots/
 reports/generated/
+backend/.pytest_cache/
+frontend/node_modules/
+frontend/dist/
+data/v4/web_runs/
+backend/.env
 
 # =========================================================
 # Coverage files
